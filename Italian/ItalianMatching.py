@@ -1,6 +1,9 @@
 import streamlit as st
 import random
 import re
+from pathlib import Path
+
+import pandas as pd
 
 # --- Page Setup ---
 if __name__ == "__main__":
@@ -377,6 +380,152 @@ ITALIAN_PHRASES = [
 
 italian_set = dict(ITALIAN_PHRASES)
 
+PRESENT_TENSE_CONJUGATIONS = {
+    "andare (to go)": [
+        ("I go", "io vado"),
+        ("you go (singular)", "tu vai"),
+        ("he/she goes", "lui/lei va"),
+        ("we go", "noi andiamo"),
+        ("you go (plural)", "voi andate"),
+        ("they go", "loro vanno"),
+    ],
+    "avere (to have)": [
+        ("I have", "io ho"),
+        ("you have (singular)", "tu hai"),
+        ("he/she has", "lui/lei ha"),
+        ("we have", "noi abbiamo"),
+        ("you have (plural)", "voi avete"),
+        ("they have", "loro hanno"),
+    ],
+    "capire (to understand)": [
+        ("I understand", "io capisco"),
+        ("you understand (singular)", "tu capisci"),
+        ("he/she understands", "lui/lei capisce"),
+        ("we understand", "noi capiamo"),
+        ("you understand (plural)", "voi capite"),
+        ("they understand", "loro capiscono"),
+    ],
+    "dire (to say)": [
+        ("I say", "io dico"),
+        ("you say (singular)", "tu dici"),
+        ("he/she says", "lui/lei dice"),
+        ("we say", "noi diciamo"),
+        ("you say (plural)", "voi dite"),
+        ("they say", "loro dicono"),
+    ],
+    "dovere (to have to)": [
+        ("I have to", "io devo"),
+        ("you have to (singular)", "tu devi"),
+        ("he/she has to", "lui/lei deve"),
+        ("we have to", "noi dobbiamo"),
+        ("you have to (plural)", "voi dovete"),
+        ("they have to", "loro devono"),
+    ],
+    "essere (to be)": [
+        ("I am", "io sono"),
+        ("you are (singular)", "tu sei"),
+        ("he/she is", "lui/lei è"),
+        ("we are", "noi siamo"),
+        ("you are (plural)", "voi siete"),
+        ("they are", "loro sono"),
+    ],
+    "fare (to do/make)": [
+        ("I do/make", "io faccio"),
+        ("you do/make (singular)", "tu fai"),
+        ("he/she does/makes", "lui/lei fa"),
+        ("we do/make", "noi facciamo"),
+        ("you do/make (plural)", "voi fate"),
+        ("they do/make", "loro fanno"),
+    ],
+    "finire (to finish)": [
+        ("I finish", "io finisco"),
+        ("you finish (singular)", "tu finisci"),
+        ("he/she finishes", "lui/lei finisce"),
+        ("we finish", "noi finiamo"),
+        ("you finish (plural)", "voi finite"),
+        ("they finish", "loro finiscono"),
+    ],
+    "parlare (to speak)": [
+        ("I speak", "io parlo"),
+        ("you speak (singular)", "tu parli"),
+        ("he/she speaks", "lui/lei parla"),
+        ("we speak", "noi parliamo"),
+        ("you speak (plural)", "voi parlate"),
+        ("they speak", "loro parlano"),
+    ],
+    "potere (can/to be able to)": [
+        ("I can", "io posso"),
+        ("you can (singular)", "tu puoi"),
+        ("he/she can", "lui/lei può"),
+        ("we can", "noi possiamo"),
+        ("you can (plural)", "voi potete"),
+        ("they can", "loro possono"),
+    ],
+    "prendere (to take)": [
+        ("I take", "io prendo"),
+        ("you take (singular)", "tu prendi"),
+        ("he/she takes", "lui/lei prende"),
+        ("we take", "noi prendiamo"),
+        ("you take (plural)", "voi prendete"),
+        ("they take", "loro prendono"),
+    ],
+    "sapere (to know)": [
+        ("I know", "io so"),
+        ("you know (singular)", "tu sai"),
+        ("he/she knows", "lui/lei sa"),
+        ("we know", "noi sappiamo"),
+        ("you know (plural)", "voi sapete"),
+        ("they know", "loro sanno"),
+    ],
+    "stare (to stay/be)": [
+        ("I stay/am", "io sto"),
+        ("you stay/are (singular)", "tu stai"),
+        ("he/she stays/is", "lui/lei sta"),
+        ("we stay/are", "noi stiamo"),
+        ("you stay/are (plural)", "voi state"),
+        ("they stay/are", "loro stanno"),
+    ],
+    "vedere (to see)": [
+        ("I see", "io vedo"),
+        ("you see (singular)", "tu vedi"),
+        ("he/she sees", "lui/lei vede"),
+        ("we see", "noi vediamo"),
+        ("you see (plural)", "voi vedete"),
+        ("they see", "loro vedono"),
+    ],
+    "venire (to come)": [
+        ("I come", "io vengo"),
+        ("you come (singular)", "tu vieni"),
+        ("he/she comes", "lui/lei viene"),
+        ("we come", "noi veniamo"),
+        ("you come (plural)", "voi venite"),
+        ("they come", "loro vengono"),
+    ],
+    "vivere (to live)": [
+        ("I live", "io vivo"),
+        ("you live (singular)", "tu vivi"),
+        ("he/she lives", "lui/lei vive"),
+        ("we live", "noi viviamo"),
+        ("you live (plural)", "voi vivete"),
+        ("they live", "loro vivono"),
+    ],
+    "volere (to want)": [
+        ("I want", "io voglio"),
+        ("you want (singular)", "tu vuoi"),
+        ("he/she wants", "lui/lei vuole"),
+        ("we want", "noi vogliamo"),
+        ("you want (plural)", "voi volete"),
+        ("they want", "loro vogliono"),
+    ],
+}
+
+
+@st.cache_data
+def load_vocabulary():
+    csv_path = Path(__file__).parent / "1000 Words.csv"
+    return pd.read_csv(csv_path)
+
+
 def play_audio(text):
     """Triggers browser native text-to-speech for the Italian phrase."""
     clean_text = text.split("\n")[0].replace("'", "\\'").replace('"', '\\"')
@@ -439,7 +588,15 @@ def app():
 
     # --- Sidebar Controls ---
     st.sidebar.header("🕹️ Choose Game Mode")
-    game_mode = st.sidebar.radio("Select Mode:", ["🧩 Matching Game", "🎴 Flashcards", "🧱 Sentence Unscramble"])
+    game_mode = st.sidebar.radio(
+        "Select Mode:",
+        [
+            "🧩 Matching Game",
+            "🎴 Flashcards",
+            "🧱 Sentence Unscramble",
+            "📚 Vocabulary Matching",
+        ],
+    )
 
     # ==========================================
     # --- GAME MODE 1: SENTENCE UNSCRAMBLE ---
@@ -581,7 +738,7 @@ def app():
     # ==========================================
     # --- GAME MODE 3: MATCHING GAME ---
     # ==========================================
-    else:
+    elif game_mode == "🧩 Matching Game":
         st.sidebar.header("🎮 Game Setup")
         num_pairs = st.sidebar.slider("Number of word pairs:", 10, len(italian_set), 30, step=1)
         num_teams = st.sidebar.slider("Number of teams:", 2, 4, 4, step=1)
@@ -725,6 +882,217 @@ def app():
         if st.button("🔁 Restart Game"):
             st.session_state.clear()
             st.rerun()
+
+    else:
+        st.title("📚 Italian Vocabulary Matching")
+        st.caption(
+            "Match Italian vocabulary with its English meaning, or practice all six "
+            "present-tense forms of a verb."
+        )
+
+        vocabulary_deck = st.sidebar.radio(
+            "Vocabulary set:",
+            ["Word list", "Verb conjugations"],
+            key="vocabulary_deck",
+        )
+
+        if vocabulary_deck == "Word list":
+            vocabulary = load_vocabulary()
+            part_options = ["All"] + sorted(
+                vocabulary["Part"].dropna().astype(str).unique().tolist()
+            )
+            vocabulary_part = st.sidebar.selectbox(
+                "Part of speech:", part_options, key="vocabulary_part"
+            )
+            if vocabulary_part != "All":
+                vocabulary = vocabulary[vocabulary["Part"] == vocabulary_part]
+
+            vocabulary = vocabulary.dropna(subset=["Italiano", "English"]).copy()
+            vocabulary["Italiano"] = vocabulary["Italiano"].astype(str).str.strip()
+            vocabulary["English"] = vocabulary["English"].astype(str).str.strip()
+            vocabulary = vocabulary[
+                vocabulary["Italiano"].ne("") & vocabulary["English"].ne("")
+            ].drop_duplicates(subset=["Italiano", "English"])
+            vocabulary = vocabulary[
+                ~vocabulary.duplicated("Italiano", keep=False)
+                & ~vocabulary.duplicated("English", keep=False)
+            ]
+            available_pairs = list(
+                vocabulary[["English", "Italiano"]].itertuples(index=False, name=None)
+            )
+            if len(available_pairs) < 6:
+                st.info(
+                    "There are not enough unambiguous word pairs in this category. "
+                    "Choose another part of speech."
+                )
+                return
+
+            num_pairs = st.sidebar.slider(
+                "Pairs in this round:",
+                min_value=6,
+                max_value=min(30, len(available_pairs)),
+                value=min(12, len(available_pairs)),
+                key="vocabulary_pair_count",
+            )
+            selected_verb = None
+            st.caption(f"{len(available_pairs)} unambiguous word pairs available.")
+        else:
+            selected_verb = st.sidebar.selectbox(
+                "Verb:",
+                list(PRESENT_TENSE_CONJUGATIONS),
+                key="vocabulary_verb",
+            )
+            vocabulary_part = None
+            available_pairs = PRESENT_TENSE_CONJUGATIONS[selected_verb]
+            num_pairs = len(available_pairs)
+            st.caption(
+                "Each round includes io, tu, lui/lei, noi, voi, and loro in the "
+                "present tense."
+            )
+
+        num_teams = st.sidebar.slider(
+            "Number of teams:", min_value=2, max_value=4, value=2, key="vocabulary_teams"
+        )
+        start_new_game = st.sidebar.button(
+            "Start new round", key="vocabulary_start_game"
+        )
+        round_config = (
+            vocabulary_deck,
+            vocabulary_part,
+            selected_verb,
+            num_pairs,
+            num_teams,
+        )
+
+        if (
+            start_new_game
+            or not st.session_state.get("vocabulary_initialized", False)
+            or st.session_state.get("vocabulary_round_config") != round_config
+        ):
+            if vocabulary_deck == "Word list":
+                selected_pairs = random.sample(available_pairs, num_pairs)
+            else:
+                selected_pairs = list(available_pairs)
+
+            cards = []
+            for pair_index, (english, italian) in enumerate(selected_pairs):
+                cards.extend(
+                    [
+                        (english, pair_index, "english"),
+                        (italian, pair_index, "italian"),
+                    ]
+                )
+            random.shuffle(cards)
+
+            st.session_state.vocabulary_pairs = selected_pairs
+            st.session_state.vocabulary_cards = cards
+            st.session_state.vocabulary_selected = []
+            st.session_state.vocabulary_matched = []
+            st.session_state.vocabulary_history = []
+            st.session_state.vocabulary_turns = 0
+            st.session_state.vocabulary_scores = [0] * num_teams
+            st.session_state.vocabulary_current_team = random.randrange(num_teams)
+            st.session_state.vocabulary_round_config = round_config
+            st.session_state.vocabulary_initialized = True
+
+        if st.session_state.get("vocabulary_initialized", False):
+            if st.sidebar.button("Switch team", key="vocabulary_switch_team"):
+                st.session_state.vocabulary_selected = []
+                st.session_state.vocabulary_current_team = (
+                    st.session_state.vocabulary_current_team + 1
+                ) % len(st.session_state.vocabulary_scores)
+
+            st.markdown(
+                f"### Current turn: Team "
+                f"{st.session_state.vocabulary_current_team + 1}"
+            )
+
+            def select_vocabulary_card(card_index):
+                if (
+                    card_index in st.session_state.vocabulary_matched
+                    or card_index in st.session_state.vocabulary_selected
+                ):
+                    return
+
+                st.session_state.vocabulary_selected.append(card_index)
+                if len(st.session_state.vocabulary_selected) != 2:
+                    return
+
+                first, second = st.session_state.vocabulary_selected
+                first_card = st.session_state.vocabulary_cards[first]
+                second_card = st.session_state.vocabulary_cards[second]
+                st.session_state.vocabulary_turns += 1
+
+                if first_card[1] == second_card[1] and first_card[2] != second_card[2]:
+                    st.session_state.vocabulary_matched.extend([first, second])
+                    team = st.session_state.vocabulary_current_team
+                    st.session_state.vocabulary_scores[team] += 1
+                    english, italian = st.session_state.vocabulary_pairs[first_card[1]]
+                    st.session_state.vocabulary_history.append(
+                        (english, italian, team)
+                    )
+                else:
+                    st.session_state.vocabulary_current_team = (
+                        st.session_state.vocabulary_current_team + 1
+                    ) % len(st.session_state.vocabulary_scores)
+
+                st.session_state.vocabulary_selected = []
+
+            cards = st.session_state.vocabulary_cards
+            for start in range(0, len(cards), 6):
+                columns = st.columns(6)
+                for column, card_index in zip(
+                    columns, range(start, min(start + 6, len(cards)))
+                ):
+                    label = cards[card_index][0]
+                    with column:
+                        if card_index in st.session_state.vocabulary_matched:
+                            st.button(
+                                f"✓ {label}",
+                                key=f"vocabulary_card_{card_index}",
+                                disabled=True,
+                            )
+                        elif card_index in st.session_state.vocabulary_selected:
+                            st.button(
+                                f"◉ {label}",
+                                key=f"vocabulary_card_{card_index}",
+                                disabled=True,
+                            )
+                        else:
+                            st.button(
+                                label,
+                                key=f"vocabulary_card_{card_index}",
+                                on_click=select_vocabulary_card,
+                                args=(card_index,),
+                            )
+
+            score_columns = st.columns(len(st.session_state.vocabulary_scores))
+            for team, score in enumerate(st.session_state.vocabulary_scores):
+                score_columns[team].metric(f"Team {team + 1}", score)
+
+            st.markdown(f"**Turns taken:** {st.session_state.vocabulary_turns}")
+            st.subheader("Matched pairs")
+            if st.session_state.vocabulary_history:
+                for index, (english, italian, team) in enumerate(
+                    st.session_state.vocabulary_history, start=1
+                ):
+                    st.write(
+                        f"{index}. {english} ↔ {italian} "
+                        f"(Team {team + 1})"
+                    )
+            else:
+                st.caption("No pairs matched yet.")
+
+            if len(st.session_state.vocabulary_matched) == len(cards):
+                st.success("All vocabulary pairs matched!")
+                winner = max(
+                    range(len(st.session_state.vocabulary_scores)),
+                    key=st.session_state.vocabulary_scores.__getitem__,
+                )
+                st.info(
+                    f"Winner: Team {winner + 1} with "
+                    f"{st.session_state.vocabulary_scores[winner]} points."
+                )
 
 if __name__ == "__main__":
     app()
