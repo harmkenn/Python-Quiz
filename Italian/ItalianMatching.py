@@ -1,9 +1,10 @@
-import streamlit as st
+import html
 import random
 import re
 from pathlib import Path
 
 import pandas as pd
+import streamlit as st
 
 # --- Page Setup ---
 if __name__ == "__main__":
@@ -542,6 +543,23 @@ def play_audio(text):
     """
     st.components.v1.html(js_speech, height=0, width=0)
 
+def normalize_phrase(text: str) -> str:
+    """Normalize punctuation, smart apostrophes, casing, and whitespace for answer checks."""
+    cleaned = text.replace("\u2019", "'")
+    cleaned = re.sub(r"[^\w\s']", "", cleaned).lower()
+    return " ".join(cleaned.split())
+
+
+def extract_english_target(eng_text: str, ita_clean: str) -> str:
+    """Return a clean English phrase suitable for word-block unscrambling."""
+    eng_line = eng_text.split("\n")[0].strip()
+    eng_line = re.sub(r"\s*\([^)]*\)", "", eng_line).strip()
+    if " / " in eng_line and " / " not in ita_clean:
+        eng_line = eng_line.split(" / ")[0].strip()
+    eng_line = re.sub(r"\s+([?!.,])", r"\1", eng_line)
+    return eng_line
+
+
 def get_distractors(target_words, num_distractors=3):
     """Gathers realistic distractor words from other Italian phrases."""
     all_italian_words = set()
@@ -555,6 +573,23 @@ def get_distractors(target_words, num_distractors=3):
                 all_italian_words.add(clean_w)
     
     return random.sample(list(all_italian_words), min(num_distractors, len(all_italian_words)))
+
+
+def get_english_distractors(target_words: list[str], num_distractors: int = 3) -> list[str]:
+    """Gather realistic distractor words from other English phrases."""
+    target_normalized = {normalize_phrase(t) for t in target_words if normalize_phrase(t)}
+    all_english_words = set()
+    for eng, ita in ITALIAN_PHRASES:
+        ita_clean = ita.split("\n")[0].strip()
+        eng_target = extract_english_target(eng, ita_clean)
+        for word in eng_target.split():
+            clean_w = re.sub(r"[^\w\s']", "", word.replace("\u2019", "'"))
+            if clean_w and clean_w.lower() not in target_normalized:
+                all_english_words.add(clean_w)
+
+    return random.sample(
+        list(all_english_words), min(num_distractors, len(all_english_words))
+    )
 
 def app():
     # --- Custom CSS Styling ---
@@ -593,15 +628,17 @@ def app():
         [
             "🧩 Matching Game",
             "🎴 Flashcards",
-            "🧱 Sentence Unscramble",
+            "🧱 Sentence Unscramble (EN ➔ IT)",
+            "🔄 Sentence Unscramble (IT ➔ EN)",
             "📚 Vocabulary Matching",
         ],
+        key="game_mode",
     )
 
     # ==========================================
-    # --- GAME MODE 1: SENTENCE UNSCRAMBLE ---
+    # --- GAME MODE 1: SENTENCE UNSCRAMBLE (EN -> IT) ---
     # ==========================================
-    if game_mode == "🧱 Sentence Unscramble":
+    if game_mode == "🧱 Sentence Unscramble (EN ➔ IT)":
         st.title("🧱 Italian Sentence Builder")
         st.caption("Click word blocks in the correct order to form the Italian sentence! Watch out for distractor words!")
 
@@ -681,7 +718,178 @@ def app():
                 st.rerun()
 
     # ==========================================
-    # --- GAME MODE 2: FLASHCARDS ---
+    # --- GAME MODE 2: SENTENCE UNSCRAMBLE (IT -> EN) ---
+    # ==========================================
+    elif game_mode == "🔄 Sentence Unscramble (IT ➔ EN)":
+        st.title("🔄 English sentence builder")
+        st.caption(
+            "Click English word blocks in the correct order to translate the Italian phrase. "
+            "Watch out for distractor words!"
+        )
+
+        show_phonetics = st.sidebar.toggle(
+            "Show phonetic pronunciation",
+            value=True,
+            key="it_en_show_phonetics",
+        )
+
+        # Initialize Italian -> English unscramble state
+        if "it_en_scramble_idx" not in st.session_state:
+            st.session_state.it_en_scramble_idx = random.randrange(len(ITALIAN_PHRASES))
+            st.session_state.it_en_selected_indices = []
+            st.session_state.it_en_result = None
+
+        def load_new_it_en_sentence():
+            current_idx = st.session_state.get("it_en_scramble_idx")
+            new_idx = random.randrange(len(ITALIAN_PHRASES))
+            if len(ITALIAN_PHRASES) > 1 and new_idx == current_idx:
+                new_idx = (new_idx + 1) % len(ITALIAN_PHRASES)
+            st.session_state.it_en_scramble_idx = new_idx
+            st.session_state.it_en_selected_indices = []
+            st.session_state.it_en_result = None
+            st.session_state.pop("it_en_scrambled_words", None)
+
+        def select_it_en_word(word_idx: int):
+            if word_idx not in st.session_state.it_en_selected_indices:
+                st.session_state.it_en_selected_indices.append(word_idx)
+                st.session_state.it_en_result = None
+
+        def undo_it_en_word():
+            if st.session_state.it_en_selected_indices:
+                st.session_state.it_en_selected_indices.pop()
+                st.session_state.it_en_result = None
+
+        def clear_it_en_selection():
+            st.session_state.it_en_selected_indices = []
+            st.session_state.it_en_result = None
+
+        eng_text, ita_full = ITALIAN_PHRASES[st.session_state.it_en_scramble_idx]
+        ita_clean = ita_full.split("\n")[0].strip()
+        eng_target = extract_english_target(eng_text, ita_clean)
+        words_original = eng_target.split()
+
+        if "it_en_scrambled_words" not in st.session_state:
+            distractors = get_english_distractors(
+                words_original, num_distractors=random.randint(2, 3)
+            )
+            words_copy = list(words_original) + distractors
+            random.shuffle(words_copy)
+            st.session_state.it_en_scrambled_words = words_copy
+
+        selected_words = [
+            st.session_state.it_en_scrambled_words[i]
+            for i in st.session_state.it_en_selected_indices
+        ]
+
+        prompt_italian = ita_full if show_phonetics else ita_clean
+        assembled_html = (
+            html.escape(" ".join(selected_words))
+            if selected_words
+            else '<span style="color:#94a3b8; font-weight:normal;">(Click words below to build the English phrase)</span>'
+        )
+
+        st.markdown(
+            f"""
+        <div class="unscramble-box">
+            <div class="flashcard-title">Translate into English:</div>
+            <div class="flashcard-sub">{html.escape(prompt_italian)}</div>
+            <div class="assembled-box">
+                {assembled_html}
+            </div>
+        </div>
+        """,
+            unsafe_allow_html=True,
+        )
+
+        st.subheader("Available words (includes distractors)")
+        scrambled_words = st.session_state.it_en_scrambled_words
+        cols = st.columns(min(len(scrambled_words), 6))
+        for idx, word in enumerate(scrambled_words):
+            col_idx = idx % len(cols)
+            is_used = idx in st.session_state.it_en_selected_indices
+            with cols[col_idx]:
+                st.button(
+                    word,
+                    key=f"it_en_word_{idx}",
+                    disabled=is_used,
+                    width="stretch",
+                    on_click=select_it_en_word,
+                    args=(idx,),
+                )
+
+        st.markdown("---")
+        b_col1, b_col2, b_col3, b_col4, b_col5 = st.columns(5)
+
+        with b_col1:
+            if st.button(
+                "Play Italian audio",
+                icon=":material/volume_up:",
+                key="it_en_audio",
+                width="stretch",
+            ):
+                play_audio(ita_clean)
+
+        with b_col2:
+            st.button(
+                "Undo last",
+                icon=":material/undo:",
+                key="it_en_undo",
+                disabled=not selected_words,
+                width="stretch",
+                on_click=undo_it_en_word,
+            )
+
+        with b_col3:
+            st.button(
+                "Clear selection",
+                icon=":material/backspace:",
+                key="it_en_clear",
+                disabled=not selected_words,
+                width="stretch",
+                on_click=clear_it_en_selection,
+            )
+
+        with b_col4:
+            if st.button(
+                "Check answer",
+                icon=":material/check_circle:",
+                key="it_en_check",
+                type="primary",
+                disabled=not selected_words,
+                width="stretch",
+            ):
+                user_sentence = " ".join(selected_words)
+                if normalize_phrase(user_sentence) == normalize_phrase(eng_target):
+                    st.session_state.it_en_result = "correct"
+                else:
+                    st.session_state.it_en_result = "incorrect"
+
+        with b_col5:
+            st.button(
+                "Next sentence",
+                icon=":material/arrow_forward:",
+                key="it_en_next",
+                width="stretch",
+                on_click=load_new_it_en_sentence,
+            )
+
+        eng_lines = [line.strip() for line in eng_text.split("\n") if line.strip()]
+        full_eng_note = " — ".join(eng_lines)
+        if st.session_state.it_en_result == "correct":
+            st.success(f"Correct! **{full_eng_note}**", icon=":material/celebration:")
+        elif st.session_state.it_en_result == "incorrect":
+            extra = (
+                f"\n\nFull phrase / literal: {full_eng_note}"
+                if full_eng_note != eng_target
+                else ""
+            )
+            st.error(
+                f"Not quite. Expected English: **{eng_target}**{extra}",
+                icon=":material/error:",
+            )
+
+    # ==========================================
+    # --- GAME MODE 3: FLASHCARDS ---
     # ==========================================
     elif game_mode == "🎴 Flashcards":
         st.title("🎴 Italian Flashcards")
