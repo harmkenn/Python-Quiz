@@ -1,6 +1,7 @@
 import html
 import random
 import re
+from collections import Counter
 from pathlib import Path
 
 import pandas as pd
@@ -560,6 +561,64 @@ def extract_english_target(eng_text: str, ita_clean: str) -> str:
     return eng_line
 
 
+def extract_literal_target(eng_text: str, ita_clean: str) -> str | None:
+    """Return the bracketed literal translation suitable for unscrambling, if present."""
+    lines = [line.strip() for line in eng_text.split("\n") if line.strip()]
+    if len(lines) < 2:
+        return None
+    lit = lines[1].strip()
+    if lit.startswith("[") and lit.endswith("]"):
+        lit = lit[1:-1].strip()
+    if lit.startswith("(") and lit.endswith(")"):
+        return None
+    if " / " in lit and " / " not in ita_clean:
+        lit = lit.split(" / ")[0].strip()
+    lit = re.sub(r"\s+([?!.,])", r"\1", lit)
+    return lit if lit and normalize_phrase(lit) else None
+
+
+def build_combined_target_words(eng_target: str, lit_target: str | None) -> list[str]:
+    """Combine English and literal words as a multiset union so either answer can be built."""
+    eng_words = eng_target.split()
+    lit_words = lit_target.split() if lit_target else []
+
+    def token_key(word: str) -> str:
+        normalized = normalize_phrase(word)
+        return normalized if normalized else word
+
+    eng_counts = Counter(token_key(w) for w in eng_words)
+    lit_counts = Counter(token_key(w) for w in lit_words)
+
+    eng_tokens: dict[str, list[str]] = {}
+    for word in eng_words:
+        eng_tokens.setdefault(token_key(word), []).append(word)
+
+    lit_tokens: dict[str, list[str]] = {}
+    for word in lit_words:
+        lit_tokens.setdefault(token_key(word), []).append(word)
+
+    seen_keys: list[str] = []
+    for word in eng_words + lit_words:
+        key = token_key(word)
+        if key not in seen_keys:
+            seen_keys.append(key)
+
+    combined: list[str] = []
+    for key in seen_keys:
+        needed = max(eng_counts[key], lit_counts[key])
+        e_list = eng_tokens.get(key, [])
+        l_list = lit_tokens.get(key, [])
+        for idx in range(needed):
+            if idx < len(e_list) and idx < len(l_list):
+                ew, lw = e_list[idx], l_list[idx]
+                combined.append(lw if len(lw) < len(ew) else ew)
+            elif idx < len(e_list):
+                combined.append(e_list[idx])
+            else:
+                combined.append(l_list[idx])
+    return combined
+
+
 def get_distractors(target_words, num_distractors=3):
     """Gathers realistic distractor words from other Italian phrases."""
     all_italian_words = set()
@@ -723,8 +782,8 @@ def app():
     elif game_mode == "🔄 Sentence Unscramble (IT ➔ EN)":
         st.title("🔄 English sentence builder")
         st.caption(
-            "Click English word blocks in the correct order to translate the Italian phrase. "
-            "Watch out for distractor words!"
+            "Click word blocks in the correct order to build either the English interpretation "
+            "or the literal translation of the Italian phrase. Watch out for distractor words!"
         )
 
         show_phonetics = st.sidebar.toggle(
@@ -766,15 +825,26 @@ def app():
         eng_text, ita_full = ITALIAN_PHRASES[st.session_state.it_en_scramble_idx]
         ita_clean = ita_full.split("\n")[0].strip()
         eng_target = extract_english_target(eng_text, ita_clean)
-        words_original = eng_target.split()
+        lit_target = extract_literal_target(eng_text, ita_clean)
+        has_distinct_literal = (
+            lit_target is not None
+            and normalize_phrase(lit_target) != normalize_phrase(eng_target)
+        )
+        words_original = build_combined_target_words(eng_target, lit_target)
 
-        if "it_en_scrambled_words" not in st.session_state:
+        if (
+            "it_en_scrambled_words" not in st.session_state
+            or st.session_state.get("it_en_pool_mode") != "english_or_literal"
+        ):
             distractors = get_english_distractors(
                 words_original, num_distractors=random.randint(2, 3)
             )
             words_copy = list(words_original) + distractors
             random.shuffle(words_copy)
             st.session_state.it_en_scrambled_words = words_copy
+            st.session_state.it_en_selected_indices = []
+            st.session_state.it_en_result = None
+            st.session_state.it_en_pool_mode = "english_or_literal"
 
         selected_words = [
             st.session_state.it_en_scrambled_words[i]
@@ -785,13 +855,13 @@ def app():
         assembled_html = (
             html.escape(" ".join(selected_words))
             if selected_words
-            else '<span style="color:#94a3b8; font-weight:normal;">(Click words below to build the English phrase)</span>'
+            else '<span style="color:#94a3b8; font-weight:normal;">(Click words below to build the English or literal translation)</span>'
         )
 
         st.markdown(
             f"""
         <div class="unscramble-box">
-            <div class="flashcard-title">Translate into English:</div>
+            <div class="flashcard-title">Translate into English (interpretation or literal):</div>
             <div class="flashcard-sub">{html.escape(prompt_italian)}</div>
             <div class="assembled-box">
                 {assembled_html}
@@ -801,7 +871,7 @@ def app():
             unsafe_allow_html=True,
         )
 
-        st.subheader("Available words (includes distractors)")
+        st.subheader("Available words (English, literal, and distractors)")
         scrambled_words = st.session_state.it_en_scrambled_words
         cols = st.columns(min(len(scrambled_words), 6))
         for idx, word in enumerate(scrambled_words):
@@ -858,9 +928,18 @@ def app():
                 disabled=not selected_words,
                 width="stretch",
             ):
-                user_sentence = " ".join(selected_words)
-                if normalize_phrase(user_sentence) == normalize_phrase(eng_target):
-                    st.session_state.it_en_result = "correct"
+                user_normalized = normalize_phrase(" ".join(selected_words))
+                matches_eng = user_normalized == normalize_phrase(eng_target)
+                matches_lit = (
+                    lit_target is not None
+                    and user_normalized == normalize_phrase(lit_target)
+                )
+                if matches_eng and matches_lit:
+                    st.session_state.it_en_result = "correct_both"
+                elif matches_eng:
+                    st.session_state.it_en_result = "correct_english"
+                elif matches_lit:
+                    st.session_state.it_en_result = "correct_literal"
                 else:
                     st.session_state.it_en_result = "incorrect"
 
@@ -875,16 +954,25 @@ def app():
 
         eng_lines = [line.strip() for line in eng_text.split("\n") if line.strip()]
         full_eng_note = " — ".join(eng_lines)
-        if st.session_state.it_en_result == "correct":
+        result = st.session_state.it_en_result
+        if result == "correct_both":
             st.success(f"Correct! **{full_eng_note}**", icon=":material/celebration:")
-        elif st.session_state.it_en_result == "incorrect":
-            extra = (
-                f"\n\nFull phrase / literal: {full_eng_note}"
-                if full_eng_note != eng_target
-                else ""
+        elif result == "correct_english":
+            st.success(
+                f"Correct (English interpretation)! **{full_eng_note}**",
+                icon=":material/celebration:",
             )
+        elif result == "correct_literal":
+            st.success(
+                f"Correct (literal translation)! **{full_eng_note}**",
+                icon=":material/celebration:",
+            )
+        elif result == "incorrect":
+            accepted = f"English: **{eng_target}**"
+            if has_distinct_literal:
+                accepted += f"  |  Literal: **{lit_target}**"
             st.error(
-                f"Not quite. Expected English: **{eng_target}**{extra}",
+                f"Not quite. Accepted answers — {accepted}",
                 icon=":material/error:",
             )
 
